@@ -160,6 +160,69 @@
 
     </section>
 
+    <section class="basket-explorer-section" aria-labelledby="basket-explorer-title">
+      <h2 id="basket-explorer-title">Innovative Grocery Basket Explorer</h2>
+
+      <p class="chart-help">
+        With the Grocery Basket Explorer, users can establish a hypothetical budget and modify the amounts of bread, milk and eggs to make their own illustrative grocery basket. In order to determine whether their basket stays within their chosen budget, users can examine how the whole basket cost develops over time and compare prices between 2 months.
+      </p>
+
+      <p class="chart-help">
+        Build an illustrative basket with hypothetical quantities, then compare its monthly cost with a hypothetical budget. Prices come from BLS/FRED; quantities and budget are examples you control. These three items do not represent a complete grocery budget or actual student purchasing behavior.
+      </p>
+
+      <fieldset class="basket-inputs">
+        <legend>Illustrative basket settings</legend>
+        <label for="basket-eggs"><span>Eggs</span><input id="basket-eggs" type="number" min="0" step="0.25" value="1" inputmode="decimal"><small>dozens</small></label>
+        <label for="basket-milk"><span>Milk</span><input id="basket-milk" type="number" min="0" step="0.25" value="1" inputmode="decimal"><small>gallons</small></label>
+        <label for="basket-bread"><span>Bread</span><input id="basket-bread" type="number" min="0" step="0.25" value="1" inputmode="decimal"><small>pounds</small></label>
+        <label for="basket-budget"><span>Monthly budget</span><span class="money-input"><span aria-hidden="true">$</span><input id="basket-budget" type="number" min="0" step="0.01" value="10" inputmode="decimal"></span><small>US dollars</small></label>
+      </fieldset>
+
+      <p class="basket-validation" id="basket-validation" role="alert" hidden></p>
+
+      <div class="basket-month-controls">
+        <label for="basket-selected-month"><strong>Selected month</strong></label>
+        <select id="basket-selected-month"></select>
+        <label for="basket-comparison-month"><strong>Comparison month</strong></label>
+        <select id="basket-comparison-month"></select>
+      </div>
+
+      <p class="chart-help">Choose a month from the chart or dropdown. Focus a chart point and press Enter or Space to select it.</p>
+
+      <div class="chart-wrap" id="basket-chart">
+        <div class="tooltip basket-tooltip" id="basket-tooltip" role="status" aria-live="polite" hidden></div>
+      </div>
+
+      <div class="basket-comparison" id="basket-comparison" aria-live="polite"></div>
+
+      <div class="basket-detail-grid">
+        <article class="basket-breakdown" aria-labelledby="basket-breakdown-title">
+          <h3 id="basket-breakdown-title">Selected-month breakdown</h3>
+          <div id="basket-selected-summary" aria-live="polite"></div>
+          <div class="basket-table-wrap">
+            <table>
+              <thead><tr><th scope="col">Item</th><th scope="col">Price</th><th scope="col">Quantity</th><th scope="col">Cost</th><th scope="col">Share</th></tr></thead>
+              <tbody id="basket-breakdown-body"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="budget-panel" aria-labelledby="budget-bar-title">
+          <h3 id="budget-bar-title">Budget and item contributions</h3>
+          <p class="chart-help">The vertical marker is the hypothetical budget. Product segments use the same colors as the other charts.</p>
+          <div id="basket-budget-bar" role="img"></div>
+          <p class="budget-status" id="basket-budget-status" aria-live="polite"></p>
+        </article>
+      </div>
+
+      <p class="note">Missing prices are never replaced with zero or estimated. An incomplete month is not included in cost comparisons.</p>
+
+      <p class="chart-help">
+        By using the default basket, the overall cost went up by about 17.2%, from $7.066 in January 2016 to $8.282 in October 2026. With a hypothetical $10 budget, the remaining amount dropped from $2.934 to $1.718. The explorer illustrates how a student's spending plans might be impacted by changes in supermarket costs and item amounts, even when the budget stays the same.
+      </p>
+    </section>
+
     <section class="about" aria-labelledby="about-title">
       <h2 id="about-title">About the Data</h2>
       <ul>
