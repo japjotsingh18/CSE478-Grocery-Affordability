@@ -202,12 +202,327 @@ function init(rows) {
   initScatterplot(rows, products, unitOf, color);
   initTreemap(allMonths, lookup, unitOf, color);
   initBoxplot(rows, products, unitOf, color);
+  initBasketExplorer(allMonths, lookup, unitOf, color);
 
   let lastWidth = chartDiv.clientWidth;
 
   window.addEventListener("resize", () => {
     if (chartDiv.clientWidth !== lastWidth) { lastWidth = chartDiv.clientWidth; draw(); }
   });
+}
+
+function initBasketExplorer(allMonths, lookup, unitOf, color) {
+  const chartDiv = document.getElementById("basket-chart");
+  if (!chartDiv) return;
+
+  const quantityInputs = new Map([
+    ["Eggs", document.getElementById("basket-eggs")],
+    ["Milk", document.getElementById("basket-milk")],
+    ["Bread", document.getElementById("basket-bread")]
+  ]);
+  const budgetInput = document.getElementById("basket-budget");
+  const selectedSelect = document.getElementById("basket-selected-month");
+  const comparisonSelect = document.getElementById("basket-comparison-month");
+  const validation = document.getElementById("basket-validation");
+  const comparisonPanel = document.getElementById("basket-comparison");
+  const selectedSummary = document.getElementById("basket-selected-summary");
+  const breakdownBody = document.getElementById("basket-breakdown-body");
+  const budgetBar = document.getElementById("basket-budget-bar");
+  const budgetStatus = document.getElementById("basket-budget-status");
+  const tooltip = document.getElementById("basket-tooltip");
+  const formatMoney = d3.format("$.2f");
+  const formatQuantity = d3.format(".2~f");
+  const formatPercent = d3.format(".1%");
+  const monthName = d3.timeFormat("%B %Y");
+
+  allMonths.forEach(month => {
+    const key = formatMonthKey(month);
+    selectedSelect.add(new Option(monthName(month), key));
+    comparisonSelect.add(new Option(monthName(month), key));
+  });
+  selectedSelect.value = formatMonthKey(allMonths[allMonths.length - 1]);
+  comparisonSelect.value = formatMonthKey(allMonths[0]);
+
+  function readSettings() {
+    const quantities = new Map();
+    const invalid = [];
+    quantityInputs.forEach((input, product) => {
+      const value = input.value.trim() === "" ? NaN : Number(input.value);
+      const valid = Number.isFinite(value) && value >= 0;
+      input.setAttribute("aria-invalid", String(!valid));
+      if (!valid) invalid.push(product + " quantity");
+      else quantities.set(product, value);
+    });
+    const budget = budgetInput.value.trim() === "" ? NaN : Number(budgetInput.value);
+    const budgetValid = Number.isFinite(budget) && budget >= 0;
+    budgetInput.setAttribute("aria-invalid", String(!budgetValid));
+    if (!budgetValid) invalid.push("monthly budget");
+    return { quantities, budget, invalid };
+  }
+
+  function calculateMonth(month, settings) {
+    const key = formatMonthKey(month);
+    const items = PRODUCT_ORDER.map(product => {
+      const quantity = settings.quantities.get(product);
+      const price = lookup.get(product)?.get(key);
+      const requiredMissing = quantity > 0 && !Number.isFinite(price);
+      return {
+        product, quantity, price,
+        cost: requiredMissing ? null : quantity === 0 ? 0 : price * quantity,
+        unit: unitOf.get(product), requiredMissing
+      };
+    });
+    const missing = items.filter(item => item.requiredMissing).map(item => item.product);
+    return {
+      key, date: month, items, missing, complete: missing.length === 0,
+      total: missing.length ? null : d3.sum(items, item => item.cost)
+    };
+  }
+
+  function updateOptionLabels(calculations) {
+    [selectedSelect, comparisonSelect].forEach(select => {
+      Array.from(select.options).forEach((option, index) => {
+        const item = calculations[index];
+        option.textContent = monthName(item.date) + (item.complete ? "" : " — unavailable");
+      });
+    });
+  }
+
+  function showInvalid(invalid) {
+    validation.hidden = false;
+    validation.textContent = "Enter zero or a positive number for: " + invalid.join(", ") + ".";
+    tooltip.hidden = true;
+    d3.select(chartDiv).select("svg").remove();
+    budgetBar.replaceChildren();
+    breakdownBody.replaceChildren();
+    selectedSummary.innerHTML = '<p class="basket-incomplete">Calculations are paused until every input is valid.</p>';
+    comparisonPanel.innerHTML = '<div><span>Comparison unavailable</span><strong>Fix invalid inputs</strong></div>';
+    budgetStatus.className = "budget-status";
+    budgetStatus.textContent = "Budget comparison unavailable.";
+  }
+
+  function render() {
+    const settings = readSettings();
+    if (settings.invalid.length) { showInvalid(settings.invalid); return; }
+    validation.hidden = true;
+    const calculations = allMonths.map(month => calculateMonth(month, settings));
+    updateOptionLabels(calculations);
+    drawChart(calculations, settings);
+    updateDetails(calculations, settings);
+  }
+
+  function drawChart(calculations, settings) {
+    tooltip.hidden = true;
+    d3.select(chartDiv).select("svg").remove();
+    const width = chartDiv.clientWidth || 800;
+    const height = width < 560 ? 360 : 430;
+    const margin = { top: 30, right: 20, bottom: 55, left: width < 560 ? 78 : 62 };
+    const innerWidth = width - margin.left - margin.right;
+    const innerHeight = height - margin.top - margin.bottom;
+    const maximum = d3.max([
+      settings.budget,
+      ...calculations.filter(item => item.complete).map(item => item.total),
+      1
+    ]);
+    const x = d3.scaleTime().domain(d3.extent(allMonths)).range([0, innerWidth]);
+    const y = d3.scaleLinear().domain([0, maximum * 1.08]).nice().range([innerHeight, 0]);
+    const svg = d3.select(chartDiv).insert("svg", ":first-child")
+      .attr("viewBox", `0 0 ${width} ${height}`)
+      .attr("role", "group")
+      .attr("aria-labelledby", "basket-explorer-title");
+    const chart = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+
+    chart.append("g").attr("class", "grid")
+      .call(d3.axisLeft(y).ticks(6).tickSize(-innerWidth).tickFormat(""));
+    chart.append("g").attr("class", "axis")
+      .attr("transform", `translate(0,${innerHeight})`)
+      .call(d3.axisBottom(x).ticks(d3.timeYear.every(width < 560 ? 2 : 1)).tickFormat(d3.timeFormat("%Y")));
+    chart.append("g").attr("class", "axis")
+      .call(d3.axisLeft(y).ticks(6).tickFormat(formatAxisPrice));
+    chart.append("text").attr("class", "axis-title").attr("text-anchor", "middle")
+      .attr("x", innerWidth / 2).attr("y", innerHeight + 44).text("Month");
+    chart.append("text").attr("class", "axis-title").attr("text-anchor", "middle")
+      .attr("transform", "rotate(-90)").attr("x", -innerHeight / 2).attr("y", -46)
+      .text("Illustrative basket cost (US dollars)");
+
+    if (settings.budget <= y.domain()[1]) {
+      chart.append("line").attr("class", "basket-budget-line")
+        .attr("x1", 0).attr("x2", innerWidth).attr("y1", y(settings.budget)).attr("y2", y(settings.budget))
+        .attr("data-budget", settings.budget);
+      chart.append("text").attr("class", "basket-budget-label")
+        .attr("x", innerWidth).attr("y", Math.max(11, y(settings.budget) - 6)).attr("text-anchor", "end")
+        .text(`Budget ${formatMoney(settings.budget)}`);
+    }
+
+    const line = d3.line().defined(item => item.complete)
+      .x(item => x(item.date)).y(item => y(item.total));
+    chart.append("path").datum(calculations).attr("class", "basket-cost-line").attr("d", line);
+
+    const selected = calculations.find(item => item.key === selectedSelect.value);
+    const compared = calculations.find(item => item.key === comparisonSelect.value);
+    [{ item: compared, className: "comparison" }, { item: selected, className: "selected" }].forEach(mark => {
+      chart.append("line").attr("class", `basket-selection-line ${mark.className}`)
+        .attr("x1", x(mark.item.date)).attr("x2", x(mark.item.date))
+        .attr("y1", 0).attr("y2", innerHeight);
+    });
+
+    chart.append("rect").attr("width", innerWidth).attr("height", innerHeight)
+      .attr("fill", "#fff").attr("fill-opacity", 0)
+      .style("cursor", "crosshair").style("touch-action", "pan-y")
+      .on("click", event => {
+        const [pointerX] = d3.pointer(event);
+        const index = d3.bisector(item => item.date).center(calculations, x.invert(pointerX));
+        selectedSelect.value = calculations[index].key;
+        render();
+      });
+
+    chart.selectAll("circle.basket-month-point").data(calculations).join("circle")
+      .attr("class", item => `basket-month-point${item.complete ? "" : " incomplete"}`)
+      .attr("data-month", item => item.key)
+      .attr("data-complete", item => item.complete)
+      .attr("data-total", item => item.complete ? item.total : "")
+      .attr("cx", item => x(item.date))
+      .attr("cy", item => item.complete ? y(item.total) : innerHeight)
+      .attr("r", item => item.key === selectedSelect.value || item.key === comparisonSelect.value ? 5 : 3)
+      .attr("tabindex", 0).attr("role", "button")
+      .attr("aria-label", item => item.complete
+        ? `${monthName(item.date)} basket cost ${formatMoney(item.total)}. Select this month.`
+        : `${monthName(item.date)} unavailable: missing ${item.missing.join(", ")}. Select this month.`)
+      .on("pointerenter focus", function(event, item) { showTooltip(item, this); })
+      .on("pointerleave blur", () => { tooltip.hidden = true; })
+      .on("click", (event, item) => { event.stopPropagation(); selectedSelect.value = item.key; render(); })
+      .on("keydown", (event, item) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault(); selectedSelect.value = item.key; render();
+        } else if (event.key === "Escape") tooltip.hidden = true;
+      });
+
+    function showTooltip(item, target) {
+      const budgetText = item.complete
+        ? item.total <= settings.budget
+          ? `${formatMoney(settings.budget - item.total)} remaining`
+          : `${formatMoney(item.total - settings.budget)} over budget`
+        : "Budget comparison unavailable";
+      tooltip.innerHTML = `<p class="tt-title">${monthName(item.date)}</p>` +
+        (item.complete ? `<p>Basket cost: ${formatMoney(item.total)}</p><p>${budgetText}</p>`
+          : `<p>Incomplete: missing ${item.missing.join(", ")}</p>`);
+      tooltip.dataset.month = item.key;
+      tooltip.hidden = false;
+      const chartBox = chartDiv.getBoundingClientRect();
+      const targetBox = target.getBoundingClientRect();
+      let left = targetBox.left - chartBox.left + targetBox.width + 8;
+      if (left + tooltip.offsetWidth > chartDiv.clientWidth) left = targetBox.left - chartBox.left - tooltip.offsetWidth - 8;
+      tooltip.style.left = Math.max(0, left) + "px";
+      tooltip.style.top = Math.max(0, targetBox.top - chartBox.top - tooltip.offsetHeight / 2) + "px";
+    }
+  }
+
+  function updateDetails(calculations, settings) {
+    const selected = calculations.find(item => item.key === selectedSelect.value);
+    const compared = calculations.find(item => item.key === comparisonSelect.value);
+    updateComparison(selected, compared);
+    updateBreakdown(selected, settings);
+    drawBudgetBar(selected, settings);
+  }
+
+  function updateComparison(selected, compared) {
+    let difference = "Unavailable";
+    let percent = "Unavailable";
+    if (selected.complete && compared.complete) {
+      const absolute = selected.total - compared.total;
+      difference = `${absolute >= 0 ? "+" : "−"}${formatMoney(Math.abs(absolute))}`;
+      if (compared.total === 0) percent = selected.total === 0 ? "0.0%" : "Not defined (comparison is $0.00)";
+      else percent = `${absolute >= 0 ? "+" : ""}${d3.format(".1%")(absolute / compared.total)}`;
+    }
+    comparisonPanel.innerHTML =
+      `<div><span>Selected · ${monthName(selected.date)}</span><strong>${selected.complete ? formatMoney(selected.total) : "Incomplete"}</strong></div>` +
+      `<div><span>Comparison · ${monthName(compared.date)}</span><strong>${compared.complete ? formatMoney(compared.total) : "Incomplete"}</strong></div>` +
+      `<div><span>Selected minus comparison</span><strong>${difference} · ${percent}</strong></div>`;
+    comparisonPanel.dataset.difference = selected.complete && compared.complete ? selected.total - compared.total : "";
+    comparisonPanel.dataset.percentChange = selected.complete && compared.complete && compared.total !== 0
+      ? (selected.total - compared.total) / compared.total : "";
+  }
+
+  function updateBreakdown(selected, settings) {
+    if (!selected.complete) {
+      selectedSummary.innerHTML = `<p class="basket-incomplete"><strong>${monthName(selected.date)} is incomplete.</strong> ` +
+        `Missing BLS/FRED prices: ${selected.missing.join(", ")}. No total or shares are calculated.</p>`;
+    } else {
+      selectedSummary.innerHTML = `<p class="basket-selected-heading"><strong>${monthName(selected.date)}</strong> · ` +
+        `Total illustrative basket cost <strong>${formatMoney(selected.total)}</strong></p>`;
+    }
+    breakdownBody.innerHTML = selected.items.map(item => {
+      const price = Number.isFinite(item.price) ? formatPrice(item.price) : "Unavailable";
+      const cost = item.cost === null ? "Unavailable" : formatMoney(item.cost);
+      const share = selected.complete && selected.total > 0 ? formatPercent(item.cost / selected.total) : selected.complete ? "0.0%" : "Unavailable";
+      return `<tr data-product="${item.product}" data-price="${Number.isFinite(item.price) ? item.price : ""}" ` +
+        `data-quantity="${item.quantity}" data-cost="${item.cost === null ? "" : item.cost}">` +
+        `<td><span class="basket-item-key" style="--item-color:${color(item.product)}">${item.product}</span></td>` +
+        `<td>${price} / ${item.unit}</td><td>${formatQuantity(item.quantity)}</td><td>${cost}</td><td>${share}</td></tr>`;
+    }).join("");
+  }
+
+  function drawBudgetBar(selected, settings) {
+    budgetBar.replaceChildren();
+    budgetStatus.className = "budget-status";
+    if (!selected.complete) {
+      budgetStatus.textContent = `Budget comparison unavailable for ${monthName(selected.date)} because required prices are missing.`;
+      budgetBar.setAttribute("aria-label", budgetStatus.textContent);
+      return;
+    }
+    const width = budgetBar.clientWidth || 360;
+    const height = 105;
+    const margin = { top: 28, right: 10, bottom: 28, left: 10 };
+    const innerWidth = width - margin.left - margin.right;
+    const domainMaximum = Math.max(selected.total, settings.budget, 1);
+    const x = d3.scaleLinear().domain([0, domainMaximum]).range([0, innerWidth]);
+    const svg = d3.select(budgetBar).append("svg").attr("viewBox", `0 0 ${width} ${height}`);
+    const chart = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+    chart.append("rect").attr("class", "budget-background").attr("width", innerWidth).attr("height", 30);
+    if (selected.total < settings.budget) {
+      chart.append("rect").attr("class", "budget-unused")
+        .attr("x", x(selected.total)).attr("width", x(settings.budget) - x(selected.total)).attr("height", 30);
+    }
+    let running = 0;
+    selected.items.forEach(item => {
+      chart.append("rect").attr("class", "budget-segment").attr("data-product", item.product)
+        .attr("data-cost", item.cost).attr("x", x(running)).attr("width", Math.max(0, x(item.cost) - x(0)))
+        .attr("height", 30).attr("fill", color(item.product));
+      running += item.cost;
+    });
+    const thresholdX = x(settings.budget);
+    chart.append("line").attr("class", "budget-threshold").attr("data-budget", settings.budget)
+      .attr("x1", thresholdX).attr("x2", thresholdX).attr("y1", -12).attr("y2", 38);
+    chart.append("text").attr("class", "budget-threshold-label")
+      .attr("x", thresholdX).attr("y", -16)
+      .attr("text-anchor", thresholdX > innerWidth * 0.75 ? "end" : "start")
+      .text(`Budget ${formatMoney(settings.budget)}`);
+    chart.append("text").attr("class", "budget-axis-label").attr("x", 0).attr("y", 48).text("$0");
+    chart.append("text").attr("class", "budget-axis-label").attr("x", innerWidth).attr("y", 48)
+      .attr("text-anchor", "end").text(formatMoney(domainMaximum));
+
+    const remaining = settings.budget - selected.total;
+    budgetStatus.classList.add(remaining > 0 ? "under" : remaining < 0 ? "over" : "equal");
+    budgetStatus.textContent = remaining > 0
+      ? `${formatMoney(remaining)} of the hypothetical budget remains.`
+      : remaining < 0
+        ? `The illustrative basket is ${formatMoney(-remaining)} over the hypothetical budget.`
+        : "The illustrative basket exactly matches the hypothetical budget.";
+    budgetBar.setAttribute("aria-label", `${monthName(selected.date)}. ${selected.items.map(item =>
+      `${item.product} ${formatMoney(item.cost)}`).join(", ")}. ${budgetStatus.textContent}`);
+  }
+
+  quantityInputs.forEach(input => input.addEventListener("input", render));
+  budgetInput.addEventListener("input", render);
+  selectedSelect.addEventListener("change", render);
+  comparisonSelect.addEventListener("change", render);
+  document.addEventListener("keydown", event => { if (event.key === "Escape") tooltip.hidden = true; });
+  render();
+
+  let lastWidth = chartDiv.clientWidth;
+  new ResizeObserver(() => {
+    if (chartDiv.clientWidth !== lastWidth) { lastWidth = chartDiv.clientWidth; render(); }
+  }).observe(chartDiv);
 }
 
 function initBoxplot(rows, products, unitOf, color) {
