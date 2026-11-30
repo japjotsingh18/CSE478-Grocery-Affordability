@@ -142,7 +142,8 @@
         <select id="boxplot-product"></select>
       </div>
 
-      <p class="chart-help">Select a grocery item. Hover over or focus on a box or outlier to view its statistics.</p>
+      <p class="chart-help">
+How much do grocery prices fluctuate in a year? To compare monthly prices from 2016 to 2026, choose bread, milk, or eggs. Each box displays the center half of the available prices for that year; the median is indicated by the line inside and the months with unusually high or low prices are indicated by the circles. For precise values, hover over a box or circle.</p>
 
       <div class="boxplot-key" aria-label="Box plot legend">
         <span><span class="boxplot-key-box"></span>Middle 50% (Q1–Q3)</span>
@@ -157,6 +158,10 @@
       <div class="chart-wrap" id="boxplot">
         <div class="tooltip boxplot-tooltip" id="boxplot-tooltip" role="tooltip" hidden></div>
       </div>
+
+      <p class="chart-help">
+        Before 2022, egg prices were largely stable, but in 2022, 2023, and 2025, they fluctuated significantly more. Compared to most previous years, the 2025 box displays both a greater range of monthly costs and higher average prices. Only January through October of 2026 are included in the months where prices are lower. The 2025 box indicates eleven months rather than twelve because October 2025 is absent.
+      </p>
 
     </section>
 
